@@ -1,5 +1,8 @@
 """Checkout, isolated verification, and idempotent GitHub draft-PR adapters."""
 import json
+import io
+import tarfile
+import tempfile
 from pathlib import Path
 import re
 import subprocess
@@ -27,9 +30,24 @@ def verify(checkout_path,commit,image,test_argv,timeout=120):
     if not SHA.fullmatch(commit) or command(['git','rev-parse','HEAD'],root)!=commit:raise ValueError('Verification commit mismatch')
     if command(['git','status','--porcelain','--untracked-files=all'],root):raise ValueError('Verification requires a clean committed checkout')
     if not re.fullmatch(r'[A-Za-z0-9._:/-]+@sha256:[a-f0-9]{64}',image) or not test_argv or any(not isinstance(s,str) or not s for s in test_argv):raise ValueError('Pinned image and command array required')
-    subprocess.run(['docker','run','--rm','--network=none','--read-only','--user=65534:65534','--cap-drop=ALL','--security-opt=no-new-privileges',
-        '--memory=2g','--cpus=2','--pids-limit=128','--tmpfs=/tmp:rw,nosuid,size=256m','--mount',f'type=bind,source={root},target=/src,readonly','--workdir=/src',image,*test_argv],check=True,timeout=timeout,capture_output=True)
-    return {'passed':True,'commit':commit,'command':json.dumps(test_argv),'image':image,'independent':True}
+    # Export the immutable Git object, never the caller's mutable working tree.
+    archive = subprocess.run(['git', 'archive', '--format=tar', commit], cwd=root,
+                             check=True, capture_output=True, timeout=timeout).stdout
+    with tempfile.TemporaryDirectory(prefix='ont-verify-') as directory:
+        snapshot = Path(directory)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+            members = tree.getmembers()
+            if any(not (member.isfile() or member.isdir()) for member in members):
+                raise ValueError('Verification snapshot requires regular files and directories')
+            tree.extractall(snapshot, members=members, filter='data')
+        # The non-root verifier needs traversal regardless of the host's umask.
+        snapshot.chmod(0o755)
+        for path in snapshot.rglob('*'):
+            path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
+        subprocess.run(['docker','run','--rm','--network=none','--read-only','--user=65534:65534','--cap-drop=ALL','--security-opt=no-new-privileges',
+            '--memory=2g','--cpus=2','--pids-limit=128','--tmpfs=/tmp:rw,nosuid,size=256m','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir=/src',image,*test_argv],check=True,timeout=timeout,capture_output=True)
+    return {'passed':True,'commit':commit,'command':json.dumps(test_argv),'image':image,'independent':True,
+            'source':'git-archive'}
 
 class GitHubDelivery:
     def __init__(self,repository,allowed,runner=command):
