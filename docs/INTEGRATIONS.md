@@ -37,3 +37,7 @@ Provider calls, GitHub access, and Kubernetes control need separate least-privil
 Use a disposable authorized repository, provider quota, pinned verifier image, and test namespace. Confirm exact checkout, allowed-path patching, verification failure blocking, repeated PR reconciliation, cancellation, usage reconciliation, and rollout failure/undo. Test actual SSO issuer/audience/signature/expiry validation at the identity ingress before relying on it. Record these outcomes separately from mocked adapter tests.
 
 Record service-level results alongside the release checks for the configured environment.
+
+## Exact-commit verification snapshots
+
+The delivery verifier exports the selected immutable commit with `git archive` into a temporary directory and mounts that snapshot read-only in the pinned, network-disabled verifier container. It does not mount the mutable checkout or `.git` directory. The snapshot is removed after success or failure. The source checkout must still be clean at entry. Archives containing symlinks or other non-regular entries are rejected; submodule contents and Git metadata are not exported. Configure checks that run from committed files and a prebuilt verifier image. This closes working-tree mutation exposure but does not establish the independence of acceptance criteria or qualify a sandbox against escapes. Live provider, repository, and deployment acceptance remains separate.
