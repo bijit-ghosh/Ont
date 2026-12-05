@@ -2,7 +2,7 @@
 
 ## Updated baseline
 
-The release resolves Python dependencies in a clean Python 3.12 virtual environment. The direct packages are FastAPI 0.165.0, Uvicorn 0.54.0, and HTTPX2 2.16.2. The first two were already current in the previous lock; their minimum versions now reflect the tested baseline. HTTPX2 replaces the deprecated HTTPX test-client transport. All transitive dependencies are pinned in `requirements.lock.txt`.
+The release resolves Python dependencies in a clean Python 3.12 virtual environment. The direct packages are FastAPI 0.165.0, Uvicorn 0.54.0, and HTTPX2 2.17.0. The first two were already current in the previous lock; their minimum versions now reflect the tested baseline. HTTPX2 replaces the deprecated HTTPX test-client transport. All transitive dependencies are pinned in `requirements.lock.txt`. HTTPX2 2.17.0 requires HTTPCore2 2.17.0 on this platform; update their lock entries together and validate the resolver rather than treating the transport upgrade independently.
 
 The frontend has no third-party runtime JavaScript dependencies. Node is used for syntax checks and development command convenience. CI uses Node 24 and Python 3.12; Python's minor version remains stable because changing runtime generations needs a separate compatibility matrix. The Docker image retains `python:3.12-slim` and installs the exact lockfile. Managed host/OS packages are outside the application's dependency scope.
 
