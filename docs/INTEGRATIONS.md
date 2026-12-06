@@ -41,3 +41,17 @@ Record service-level results alongside the release checks for the configured env
 ## Exact-commit verification snapshots
 
 The delivery verifier exports the selected immutable commit with `git archive` into a temporary directory and mounts that snapshot read-only in the pinned, network-disabled verifier container. It does not mount the mutable checkout or `.git` directory. The snapshot is removed after success or failure. The source checkout must still be clean at entry. Archives containing symlinks or other non-regular entries are rejected; submodule contents and Git metadata are not exported. Configure checks that run from committed files and a prebuilt verifier image. This closes working-tree mutation exposure but does not establish the independence of acceptance criteria or qualify a sandbox against escapes. Live provider, repository, and deployment acceptance remains separate.
+
+
+### Draft-PR reconciliation outcomes
+
+`GitHubDelivery.draft_pr` returns `state="open"` for a created or reused open PR,
+and `state="merged"` for an existing merged PR. Both reused results have
+`created=false`. A matching closed-unmerged PR raises an error for operator
+review; the adapter neither reopens it nor creates a replacement automatically.
+Unknown, malformed or multiple matches fail closed. This describes PR state,
+not acceptance of the current patch or deployment success. Reusing a branch
+across different changes still requires caller-side commit/action tracking.
+Concurrent creation remains outside this adapter's guarantees and needs a durable
+external-action ledger. Reconciliation tests use a fake GitHub command runner;
+they do not establish authorized live GitHub delivery.

@@ -56,7 +56,17 @@ class GitHubDelivery:
     def draft_pr(self,head,base,title,body_path):
         for branch in (head,base):
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./-]{0,150}',branch) or '..' in branch:raise ValueError('Invalid branch')
-        existing=json.loads(self.run(['gh','pr','list','--repo',self.repository,'--head',head,'--base',base,'--state','all','--json','url']))
-        if existing:return {'url':existing[0]['url'],'created':False}
+        existing=json.loads(self.run(['gh','pr','list','--repo',self.repository,'--head',head,'--base',base,'--state','all','--json','url,state']))
+        if not isinstance(existing,list) or len(existing)>1:
+            raise ValueError('Ambiguous pull request reconciliation; operator review required')
+        if existing:
+            prior=existing[0]
+            if (not isinstance(prior,dict) or prior.get('state') not in {'OPEN','MERGED','CLOSED'}
+                    or not isinstance(prior.get('url'),str)
+                    or not re.fullmatch(r'https://github\.com/'+re.escape(self.repository)+r'/pull/[1-9][0-9]*',prior['url'])):
+                raise ValueError('Invalid pull request reconciliation result')
+            if prior['state']=='CLOSED':
+                raise ValueError('Matching pull request is closed and unmerged; operator review required')
+            return {'url':prior['url'],'created':False,'state':prior['state'].lower()}
         url=self.run(['gh','pr','create','--repo',self.repository,'--head',head,'--base',base,'--title',title,'--body-file',str(body_path),'--draft'])
-        return {'url':url,'created':True}
+        return {'url':url,'created':True,'state':'open'}
