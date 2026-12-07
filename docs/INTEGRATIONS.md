@@ -55,3 +55,14 @@ across different changes still requires caller-side commit/action tracking.
 Concurrent creation remains outside this adapter's guarantees and needs a durable
 external-action ledger. Reconciliation tests use a fake GitHub command runner;
 they do not establish authorized live GitHub delivery.
+
+
+`publish_draft` performs read-only reconciliation before pushing. An existing
+open or merged PR is reused without a push only when its head commit equals the
+verified commit. Closed-unmerged PRs, different commits, ambiguous results and
+lookup errors stop delivery before remote mutation. Updating an existing PR to a
+different commit requires an explicit operator workflow; this helper will not do
+it automatically. A new delivery still checks again before PR creation. There is
+no distributed lock between lookup and push: concurrent publishers require an
+external-action ledger and branch ownership policy. Command-order regressions
+use fake GitHub/Git runners, not live remote delivery.

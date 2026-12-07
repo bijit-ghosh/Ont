@@ -53,10 +53,13 @@ class GitHubDelivery:
     def __init__(self,repository,allowed,runner=command):
         if repository not in allowed or not REPO.fullmatch(repository):raise ValueError('Repository not allowed')
         self.repository=repository;self.run=runner
-    def draft_pr(self,head,base,title,body_path):
+    def reconcile(self,head,base,expected_commit=None):
+        """Read PR state without remote mutation; optionally bind reuse to a commit."""
+        if expected_commit is not None and not SHA.fullmatch(expected_commit):
+            raise ValueError('Immutable delivery commit required')
         for branch in (head,base):
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./-]{0,150}',branch) or '..' in branch:raise ValueError('Invalid branch')
-        existing=json.loads(self.run(['gh','pr','list','--repo',self.repository,'--head',head,'--base',base,'--state','all','--json','url,state']))
+        existing=json.loads(self.run(['gh','pr','list','--repo',self.repository,'--head',head,'--base',base,'--state','all','--json','url,state,headRefOid']))
         if not isinstance(existing,list) or len(existing)>1:
             raise ValueError('Ambiguous pull request reconciliation; operator review required')
         if existing:
@@ -67,6 +70,13 @@ class GitHubDelivery:
                 raise ValueError('Invalid pull request reconciliation result')
             if prior['state']=='CLOSED':
                 raise ValueError('Matching pull request is closed and unmerged; operator review required')
+            if expected_commit is not None and prior.get('headRefOid')!=expected_commit:
+                raise ValueError('Matching pull request has a different commit; operator review required')
             return {'url':prior['url'],'created':False,'state':prior['state'].lower()}
+        return None
+
+    def draft_pr(self,head,base,title,body_path):
+        existing=self.reconcile(head,base)
+        if existing is not None:return existing
         url=self.run(['gh','pr','create','--repo',self.repository,'--head',head,'--base',base,'--title',title,'--body-file',str(body_path),'--draft'])
         return {'url':url,'created':True,'state':'open'}
