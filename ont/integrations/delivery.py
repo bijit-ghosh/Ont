@@ -75,8 +75,8 @@ class GitHubDelivery:
             return {'url':prior['url'],'created':False,'state':prior['state'].lower()}
         return None
 
-    def draft_pr(self,head,base,title,body_path):
-        existing=self.reconcile(head,base)
+    def draft_pr(self,head,base,title,body_path,*,expected_commit=None):
+        existing=self.reconcile(head,base,expected_commit=expected_commit)
         if existing is not None:return existing
         url=self.run(['gh','pr','create','--repo',self.repository,'--head',head,'--base',base,'--title',title,'--body-file',str(body_path),'--draft'])
         return {'url':url,'created':True,'state':'open'}

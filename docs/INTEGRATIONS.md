@@ -66,3 +66,11 @@ it automatically. A new delivery still checks again before PR creation. There is
 no distributed lock between lookup and push: concurrent publishers require an
 external-action ledger and branch ownership policy. Command-order regressions
 use fake GitHub/Git runners, not live remote delivery.
+
+
+The verified commit is also carried into the final reconciliation after push.
+If an intervening PR appears with a missing or different head commit, delivery
+raises an error instead of reporting successful reuse. This detects mismatches
+at the final lookup; it does not undo the preceding push or make lookup and
+creation atomic. Concurrent publishers still require external coordination.
+Direct `draft_pr` callers may provide `expected_commit` to request this check.
