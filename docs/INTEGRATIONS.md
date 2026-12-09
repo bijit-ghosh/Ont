@@ -74,3 +74,31 @@ raises an error instead of reporting successful reuse. This detects mismatches
 at the final lookup; it does not undo the preceding push or make lookup and
 creation atomic. Concurrent publishers still require external coordination.
 Direct `draft_pr` callers may provide `expected_commit` to request this check.
+
+### Budget-gated proposal adapter
+
+Wrap a configured model before passing it to `build_change`:
+
+```python
+from ont.integrations.model import BudgetLedger, BudgetedModelClient
+model = BudgetedModelClient(provider, BudgetLedger(ledger_path),
+    reservation=authorized_attempt_id, ceiling=approved_attempt_ceiling,
+    limit=approved_ledger_limit, cost_from_usage=trusted_cost_reconciliation)
+# build_change(..., model=model, ...) uses this wrapper's propose method.
+```
+
+The trusted worker supplies the ledger, stable attempt ID, limits and pricing
+function; never accept these from agent output. Admission reserves the ceiling
+before invoking the provider. Duplicate attempt IDs are rejected before another
+call. A successful proposal settles once using operator-reconciled usage. Model
+errors, missing usage and invalid/uncertain reconciliation retain the reservation
+for operator review. An overrun is recorded, but the proposal is rejected; future
+admission includes that actual cost. Do not create fresh attempt IDs merely to
+bypass retained reservations. Separate ledger files do not share a budget.
+
+The wrapper is opt-in: raw `ModelClient` remains available and existing workers
+are not silently rewired. Local reservations cannot undo billed calls or cap a
+provider's charges. Configure provider-side quotas and verify billing separately.
+A pricing function operating on reported usage is not invoice reconciliation.
+The tests use fake model execution and real local SQLite transactions; no paid
+model or live billing integration is established.
