@@ -31,6 +31,9 @@ class VerificationSnapshotTests(unittest.TestCase):
         def run(argv, **kwargs):
             if argv[0] != 'docker':
                 return real_run(argv, **kwargs)
+            if argv[1] == 'rm':
+                self.assertTrue(observed[0].exists())
+                return subprocess.CompletedProcess(argv, 0)
             mount = argv[argv.index('--mount') + 1]
             snapshot = Path(mount.split('source=', 1)[1].split(',target=', 1)[0])
             observed.append(snapshot)
@@ -53,6 +56,9 @@ class VerificationSnapshotTests(unittest.TestCase):
         observed = []
         def run(argv, **kwargs):
             if argv[0] != 'docker': return real_run(argv, **kwargs)
+            if argv[1] == 'rm':
+                self.assertTrue(observed[0].exists())
+                return subprocess.CompletedProcess(argv, 0)
             mount = argv[argv.index('--mount') + 1]
             observed.append(Path(mount.split('source=', 1)[1].split(',target=', 1)[0]))
             raise subprocess.CalledProcessError(1, argv)

@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 import re
 import subprocess
+import uuid
 
 REPO=re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 SHA=re.compile(r'^[0-9a-f]{40}$')
@@ -44,8 +45,22 @@ def verify(checkout_path,commit,image,test_argv,timeout=120):
         snapshot.chmod(0o755)
         for path in snapshot.rglob('*'):
             path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
-        subprocess.run(['docker','run','--rm','--network=none','--read-only','--user=65534:65534','--cap-drop=ALL','--security-opt=no-new-privileges',
-            '--memory=2g','--cpus=2','--pids-limit=128','--tmpfs=/tmp:rw,nosuid,size=256m','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir=/src',image,*test_argv],check=True,timeout=timeout,capture_output=True)
+        name = 'ont-verify-' + uuid.uuid4().hex
+        try:
+            subprocess.run(['docker','run','--name',name,'--network=none','--read-only','--user=65534:65534','--cap-drop=ALL','--security-opt=no-new-privileges',
+                '--memory=2g','--cpus=2','--pids-limit=128','--tmpfs=/tmp:rw,nosuid,size=256m','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir=/src',image,*test_argv],check=True,timeout=timeout,capture_output=True)
+        finally:
+            # Terminating the Docker client does not stop its daemon-owned container.
+            # Remove it before releasing the snapshot, including on interruption.
+            try:
+                subprocess.run(['docker', 'rm', '-f', name], check=True,
+                               timeout=15, capture_output=True)
+            except subprocess.CalledProcessError as error:
+                missing = ('Error response from daemon: No such container: ' + name).encode()
+                if error.stderr is None or error.stderr.strip() != missing:
+                    raise RuntimeError('Verifier cleanup failed; operator reconciliation required') from error
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise RuntimeError('Verifier cleanup failed; operator reconciliation required') from error
     return {'passed':True,'commit':commit,'command':json.dumps(test_argv),'image':image,'independent':True,
             'source':'git-archive'}
 
