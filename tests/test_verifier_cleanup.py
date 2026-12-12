@@ -88,3 +88,29 @@ class VerifierCleanupTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0)
         with patch('ont.integrations.delivery.subprocess.run', side_effect=run):
             self.assertTrue(verify(self.root, self.sha, IMAGE, ['check'])['passed'])
+
+    def test_verifier_output_is_discarded_instead_of_buffered(self):
+        with self.simulate():
+            evidence = verify(self.root, self.sha, IMAGE, ['noisy-check'])
+        options = self.docker[0][1]
+        self.assertEqual(options.get('stdout'), subprocess.DEVNULL)
+        self.assertEqual(options.get('stderr'), subprocess.DEVNULL)
+        self.assertFalse(options.get('capture_output', False))
+        self.assertNotIn('stdout', evidence)
+        self.assertNotIn('stderr', evidence)
+        self.assert_cleanup()
+
+    def test_failed_verifier_preserves_status_without_retaining_output(self):
+        real_run = subprocess.run
+        def run(argv, **kwargs):
+            if argv[0] != 'docker': return real_run(argv, **kwargs)
+            if argv[1] == 'run':
+                output = b'fixture-sensitive-output' if kwargs.get('capture_output') else None
+                raise subprocess.CalledProcessError(7, argv, output=output, stderr=output)
+            return subprocess.CompletedProcess(argv, 0)
+        with patch('ont.integrations.delivery.subprocess.run', side_effect=run):
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                verify(self.root, self.sha, IMAGE, ['failed-noisy-check'])
+        self.assertEqual(failure.exception.returncode, 7)
+        self.assertIsNone(failure.exception.stdout)
+        self.assertIsNone(failure.exception.stderr)

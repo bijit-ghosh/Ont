@@ -28,6 +28,7 @@ def main():
         cases = [
             ('success', ['python', '-c', "assert open('fixture').read() == 'committed evidence\\n'"], None, 20),
             ('failed_check', ['python', '-c', 'raise SystemExit(7)'], subprocess.CalledProcessError, 20),
+            ('noisy_check', ['python', '-c', 'import sys; sys.stdout.write("x" * 8388608); sys.stderr.write("y" * 8388608)'], None, 20),
             ('timeout', ['python', '-c', 'import time; time.sleep(60)'], subprocess.TimeoutExpired, 2),
         ]
         for label, argv, expected, timeout in cases:

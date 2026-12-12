@@ -48,7 +48,7 @@ def verify(checkout_path,commit,image,test_argv,timeout=120):
         name = 'ont-verify-' + uuid.uuid4().hex
         try:
             subprocess.run(['docker','run','--name',name,'--network=none','--read-only','--user=65534:65534','--cap-drop=ALL','--security-opt=no-new-privileges',
-                '--memory=2g','--cpus=2','--pids-limit=128','--tmpfs=/tmp:rw,nosuid,size=256m','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir=/src',image,*test_argv],check=True,timeout=timeout,capture_output=True)
+                '--memory=2g','--cpus=2','--pids-limit=128','--tmpfs=/tmp:rw,nosuid,size=256m','--mount',f'type=bind,source={snapshot},target=/src,readonly','--workdir=/src',image,*test_argv],check=True,timeout=timeout,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         finally:
             # Terminating the Docker client does not stop its daemon-owned container.
             # Remove it before releasing the snapshot, including on interruption.
