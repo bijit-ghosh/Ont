@@ -44,5 +44,9 @@ def publish_draft(result,repository,allowed_repositories,branch,base,body_path):
     remote=command(['git','remote','get-url','--push','origin'],result['checkout'])
     if remote not in (expected,expected.removesuffix('.git')):
         raise ValueError('Delivery remote does not match authorized repository')
+    # Resolve existing delivery before mutating a remote branch. Reusing an open
+    # or merged PR is allowed only for this exact verified commit.
+    existing=delivery.reconcile(branch,base,expected_commit=commit)
+    if existing is not None:return existing
     command(['git','push',expected,result['commit']+':refs/heads/'+branch],result['checkout'])
-    return delivery.draft_pr(branch,base,'Ont: '+result['summary'][:150],body_path)
+    return delivery.draft_pr(branch,base,'Ont: '+result['summary'][:150],body_path,expected_commit=commit)
