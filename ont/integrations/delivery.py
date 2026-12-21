@@ -1,7 +1,6 @@
 """Checkout, isolated verification, and idempotent GitHub draft-PR adapters."""
 import json
-import io
-import tarfile
+import os
 import tempfile
 from pathlib import Path
 import re
@@ -31,20 +30,31 @@ def verify(checkout_path,commit,image,test_argv,timeout=120):
     if not SHA.fullmatch(commit) or command(['git','rev-parse','HEAD'],root)!=commit:raise ValueError('Verification commit mismatch')
     if command(['git','status','--porcelain','--untracked-files=all'],root):raise ValueError('Verification requires a clean committed checkout')
     if not re.fullmatch(r'[A-Za-z0-9._:/-]+@sha256:[a-f0-9]{64}',image) or not test_argv or any(not isinstance(s,str) or not s for s in test_argv):raise ValueError('Pinned image and command array required')
-    # Export the immutable Git object, never the caller's mutable working tree.
-    archive = subprocess.run(['git', 'archive', '--format=tar', commit], cwd=root,
+    # Materialize the committed blobs directly, independent of archive attributes.
+    git = ['git', '--no-replace-objects']
+    entries = subprocess.run([*git, 'ls-tree', '-r', '-z', commit], cwd=root,
                              check=True, capture_output=True, timeout=timeout).stdout
     with tempfile.TemporaryDirectory(prefix='ont-verify-') as directory:
         snapshot = Path(directory)
-        with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
-            members = tree.getmembers()
-            if any(not (member.isfile() or member.isdir()) for member in members):
+        for entry in entries.split(b'\0')[:-1]:
+            metadata, filename = entry.split(b'\t', 1)
+            mode, kind, oid = metadata.decode('ascii').split()
+            if kind != 'blob' or mode not in {'100644', '100755'}:
                 raise ValueError('Verification snapshot requires regular files and directories')
-            tree.extractall(snapshot, members=members, filter='data')
+            relative = Path(os.fsdecode(filename))
+            if relative.anchor or '..' in relative.parts:
+                raise ValueError('Invalid verification snapshot path')
+            path = snapshot / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('xb') as output:
+                subprocess.run([*git, 'cat-file', 'blob', oid], cwd=root,
+                               check=True, stdout=output, timeout=timeout)
+            path.chmod(0o755 if mode == '100755' else 0o644)
         # The non-root verifier needs traversal regardless of the host's umask.
         snapshot.chmod(0o755)
         for path in snapshot.rglob('*'):
-            path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
+            if path.is_dir():
+                path.chmod(0o755)
         name = 'ont-verify-' + uuid.uuid4().hex
         try:
             subprocess.run(['docker','run','--name',name,'--network=none','--read-only','--user=65534:65534','--cap-drop=ALL','--security-opt=no-new-privileges',
@@ -62,7 +72,7 @@ def verify(checkout_path,commit,image,test_argv,timeout=120):
             except (OSError, subprocess.TimeoutExpired) as error:
                 raise RuntimeError('Verifier cleanup failed; operator reconciliation required') from error
     return {'passed':True,'commit':commit,'command':json.dumps(test_argv),'image':image,'independent':True,
-            'source':'git-archive'}
+            'source':'git-tree'}
 
 class GitHubDelivery:
     def __init__(self,repository,allowed,runner=command):

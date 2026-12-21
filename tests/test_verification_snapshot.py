@@ -26,6 +26,13 @@ class VerificationSnapshotTests(unittest.TestCase):
         self.sha = command(['git', 'rev-parse', 'HEAD'], self.root)
 
     def test_docker_receives_snapshot_not_mutable_checkout(self):
+        script = self.root / 'script.sh'
+        script.write_bytes(b'echo $Format:%H$\n')
+        script.chmod(0o755)
+        self.commit()
+        (self.root / '.git/info/attributes').write_text(
+            'check.txt export-ignore\nscript.sh export-subst\n'
+        )
         real_run = subprocess.run
         observed = []
         def run(argv, **kwargs):
@@ -40,6 +47,8 @@ class VerificationSnapshotTests(unittest.TestCase):
             (self.root / 'check.txt').write_text('changed after export\n')
             self.assertNotEqual(snapshot, self.root)
             self.assertEqual((snapshot / 'check.txt').read_text(), 'committed\n')
+            self.assertEqual((snapshot / 'script.sh').read_bytes(), script.read_bytes())
+            self.assertEqual((snapshot / 'script.sh').stat().st_mode & 0o777, 0o755)
             self.assertFalse((snapshot / '.git').exists())
             self.assertIn('readonly', mount)
             self.assertIn('--network=none', argv)
@@ -47,7 +56,7 @@ class VerificationSnapshotTests(unittest.TestCase):
         with patch('ont.integrations.delivery.subprocess.run', side_effect=run):
             result = verify(self.root, self.sha, IMAGE, ['check'])
         self.assertEqual(result['commit'], self.sha)
-        self.assertEqual(result['source'], 'git-archive')
+        self.assertEqual(result['source'], 'git-tree')
         self.assertTrue(result['passed'])
         self.assertFalse(observed[0].exists())
 
