@@ -29,7 +29,7 @@ def verify(checkout_path,commit,image,test_argv,timeout=120):
     root=Path(checkout_path).resolve()
     if not SHA.fullmatch(commit) or command(['git','rev-parse','HEAD'],root)!=commit:raise ValueError('Verification commit mismatch')
     if command(['git','status','--porcelain','--untracked-files=all'],root):raise ValueError('Verification requires a clean committed checkout')
-    if not re.fullmatch(r'[A-Za-z0-9._:/-]+@sha256:[a-f0-9]{64}',image) or not test_argv or any(not isinstance(s,str) or not s for s in test_argv):raise ValueError('Pinned image and command array required')
+    if not re.fullmatch(r'[A-Za-z0-9._:/-]+@sha256:[a-f0-9]{64}',image) or not isinstance(test_argv, (list, tuple)) or not test_argv or any(not isinstance(s,str) or not s for s in test_argv):raise ValueError('Pinned image and command array required')
     # Materialize the committed blobs directly, independent of archive attributes.
     git = ['git', '--no-replace-objects']
     entries = subprocess.run([*git, 'ls-tree', '-r', '-z', commit], cwd=root,

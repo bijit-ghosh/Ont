@@ -87,6 +87,14 @@ class VerificationSnapshotTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'regular files'):
                 verify(self.root, self.sha, IMAGE, ['check'])
 
+    def test_command_must_be_an_argument_sequence(self):
+        for invalid in ('true', {'true': 1}, iter(['true'])):
+            with self.subTest(kind=type(invalid)), patch('ont.integrations.delivery.command',
+                    side_effect=[self.sha, '']), patch('ont.integrations.delivery.subprocess.run') as run:
+                with self.assertRaisesRegex(ValueError, 'command array'):
+                    verify(self.root, self.sha, IMAGE, invalid)
+                run.assert_not_called()
+
     def test_dirty_checkout_is_rejected(self):
         (self.root / 'check.txt').write_text('dirty\n')
         with self.assertRaisesRegex(ValueError, 'clean committed'):
