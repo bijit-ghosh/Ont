@@ -9,11 +9,11 @@ SHA='a'*40
 URL='https://github.com/o/r/pull/1'
 
 class DeliveryPreflightTests(unittest.TestCase):
-    def invoke(self,records,events,fail_lookup=False):
+    def invoke(self,records,events,fail_lookup=False,create_output=URL):
         def github(argv):
             events.append('lookup' if argv[2]=='list' else 'create')
             if fail_lookup:raise RuntimeError('lookup failed')
-            return json.dumps(records) if argv[2]=='list' else URL
+            return json.dumps(records) if argv[2]=='list' else create_output
         def git(argv,*args):
             if argv[1]=='rev-parse':return SHA
             if argv[1]=='remote':return 'https://github.com/o/r.git'
@@ -52,3 +52,15 @@ class DeliveryPreflightTests(unittest.TestCase):
         events=[]
         self.assertTrue(self.invoke([],events)['created'])
         self.assertEqual(events,['lookup','push','lookup','create'])
+
+    def test_unconfirmed_creation_does_not_retry_or_report_success(self):
+        for output in ('', None, URL + '/files', 'https://github.com/o/other/pull/1'):
+            with self.subTest(output=output):
+                events = []
+                with self.assertRaisesRegex(RuntimeError, 'reconcile before retrying'):
+                    self.invoke([], events, create_output=output)
+                self.assertEqual(events, ['lookup', 'push', 'lookup', 'create'])
+                prior = {'url': URL, 'state': 'OPEN', 'headRefOid': SHA}
+                self.assertFalse(self.invoke([prior], events)['created'])
+                self.assertEqual(events[-1], 'lookup')
+                self.assertEqual(events.count('create'), 1)

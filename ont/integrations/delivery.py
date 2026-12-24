@@ -78,6 +78,9 @@ class GitHubDelivery:
     def __init__(self,repository,allowed,runner=command):
         if repository not in allowed or not REPO.fullmatch(repository):raise ValueError('Repository not allowed')
         self.repository=repository;self.run=runner
+    def _valid_pr_url(self, url):
+        return isinstance(url, str) and re.fullmatch(r'https://github\.com/'+re.escape(self.repository)+r'/pull/[1-9][0-9]*',url)
+
     def reconcile(self,head,base,expected_commit=None):
         """Read PR state without remote mutation; optionally bind reuse to a commit."""
         if expected_commit is not None and not SHA.fullmatch(expected_commit):
@@ -90,8 +93,7 @@ class GitHubDelivery:
         if existing:
             prior=existing[0]
             if (not isinstance(prior,dict) or prior.get('state') not in {'OPEN','MERGED','CLOSED'}
-                    or not isinstance(prior.get('url'),str)
-                    or not re.fullmatch(r'https://github\.com/'+re.escape(self.repository)+r'/pull/[1-9][0-9]*',prior['url'])):
+                    or not self._valid_pr_url(prior.get('url'))):
                 raise ValueError('Invalid pull request reconciliation result')
             if prior['state']=='CLOSED':
                 raise ValueError('Matching pull request is closed and unmerged; operator review required')
@@ -104,4 +106,7 @@ class GitHubDelivery:
         existing=self.reconcile(head,base,expected_commit=expected_commit)
         if existing is not None:return existing
         url=self.run(['gh','pr','create','--repo',self.repository,'--head',head,'--base',base,'--title',title,'--body-file',str(body_path),'--draft'])
+        if not self._valid_pr_url(url):
+            # Creation may have succeeded remotely. Never issue a second create here.
+            raise RuntimeError('Unconfirmed draft PR creation; reconcile before retrying')
         return {'url':url,'created':True,'state':'open'}
