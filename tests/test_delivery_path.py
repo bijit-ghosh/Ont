@@ -1,12 +1,13 @@
+import json
 import tempfile
 from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
-from ont.integrations.coding import build_change
+from ont.integrations.coding import build_change, publish_draft
 from ont.integrations.model import BudgetLedger
-from ont.integrations.delivery import command
+from ont.integrations.delivery import GitHubDelivery, command
 
 class DeliveryPathTests(unittest.TestCase):
     def fixture(self,root):
@@ -28,6 +29,49 @@ class DeliveryPathTests(unittest.TestCase):
             with patch('ont.integrations.coding.checkout'),patch('ont.integrations.coding.verify',side_effect=verifier):
                 r=build_change('owner/repo',commit,root,['owner/repo'],Model(),'task','context','pinned-image',['test'])
             self.assertEqual(r['commit'],r['verification']['commit'])
+            self.check_delivery_after_lost_response(root, r)
+
+    def check_delivery_after_lost_response(self, root, result):
+        """Use a local bare remote and a simulated GitHub response loss."""
+        repository = 'owner/repo'
+        origin = 'https://github.com/owner/repo.git'
+        command(['git', 'remote', 'add', 'origin', origin], root)
+        with tempfile.TemporaryDirectory() as tmp:
+            remote = Path(tmp) / 'remote.git'
+            command(['git', 'init', '--bare', str(remote)])
+            records = []
+            writes = []
+
+            def local_git(argv, cwd=None):
+                if argv[:2] == ['git', 'push']:
+                    self.assertEqual(argv[2], origin)
+                    writes.append('push')
+                    return command(['git', 'push', str(remote), *argv[3:]], cwd)
+                return command(argv, cwd)
+
+            def github(argv):
+                if argv[2] == 'list':
+                    return json.dumps(records)
+                self.assertEqual(argv[2], 'create')
+                self.assertIn('--draft', argv)
+                writes.append('create')
+                head = command(['git', 'rev-parse', 'refs/heads/ont/task'], remote)
+                self.assertEqual(head, result['verification']['commit'])
+                records.append({'url': 'https://github.com/owner/repo/pull/1',
+                                'state': 'OPEN', 'headRefOid': head})
+                return ''  # The draft exists, but the caller received no URL.
+
+            adapter = GitHubDelivery(repository, [repository], github)
+            args = (result, repository, [repository], 'ont/task', 'main', 'body.md')
+            with patch('ont.integrations.coding.command', side_effect=local_git), \
+                 patch('ont.integrations.coding.GitHubDelivery', return_value=adapter):
+                with self.assertRaisesRegex(RuntimeError, 'reconcile before retrying'):
+                    publish_draft(*args)
+                recovered = publish_draft(*args)
+            self.assertFalse(recovered['created'])
+            self.assertEqual(recovered['url'], records[0]['url'])
+            self.assertEqual(writes, ['push', 'create'])
+
     def test_unauthorized_new_file_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);commit=self.fixture(root)
