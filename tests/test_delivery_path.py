@@ -61,15 +61,33 @@ class DeliveryPathTests(unittest.TestCase):
                                 'state': 'OPEN', 'headRefOid': head})
                 return ''  # The draft exists, but the caller received no URL.
 
-            adapter = GitHubDelivery(repository, [repository], github)
+            journal = Path(tmp) / 'delivery.json'
             args = (result, repository, [repository], 'ont/task', 'main', 'body.md')
             with patch('ont.integrations.coding.command', side_effect=local_git), \
-                 patch('ont.integrations.coding.GitHubDelivery', return_value=adapter):
+                 patch('ont.integrations.coding.GitHubDelivery',
+                       side_effect=lambda *a: GitHubDelivery(repository, [repository], github)):
                 with self.assertRaisesRegex(RuntimeError, 'reconcile before retrying'):
-                    publish_draft(*args)
-                recovered = publish_draft(*args)
+                    publish_draft(*args, journal=journal)
+                # A fresh adapter can't yet see the created PR. No second write.
+                prior = records.pop()
+                with self.assertRaisesRegex(RuntimeError, 'unresolved'):
+                    publish_draft(*args, journal=journal)
+                records.append(prior)
+                recovered = publish_draft(*args, journal=journal)
+                with self.assertRaisesRegex(ValueError, 'journal'):
+                    publish_draft(*args, journal=root / 'unsafe.json')
+                command(['git', '-c', 'user.name=Test', '-c', 'user.email=test@localhost',
+                         'commit', '--allow-empty', '-m', 'changed'], root)
+                changed = command(['git', 'rev-parse', 'HEAD'], root)
+                result.update(commit=changed, verification={'passed': True, 'commit': changed})
+                records.clear()
+                with self.assertRaisesRegex(ValueError, 'journal'):
+                    publish_draft(*args, journal=journal)
+                journal.write_bytes(b'{')
+                with self.assertRaisesRegex(ValueError, 'journal'):
+                    publish_draft(*args, journal=journal)
             self.assertFalse(recovered['created'])
-            self.assertEqual(recovered['url'], records[0]['url'])
+            self.assertEqual(recovered['url'], prior['url'])
             self.assertEqual(writes, ['push', 'create'])
 
     def test_unauthorized_new_file_is_blocked(self):
