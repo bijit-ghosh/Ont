@@ -50,7 +50,7 @@ class IntegrationTests(unittest.TestCase):
     def test_draft_pr_reconciliation(self):
         calls=[]
         def run(args):
-            calls.append(args);return '[{"url":"https://github.com/o/r/pull/1"}]'
+            calls.append(args);return '[{"url":"https://github.com/o/r/pull/1","state":"OPEN"}]'
         d=GitHubDelivery('o/r',['o/r'],run);self.assertFalse(d.draft_pr('ont/task','main','title','body.md')['created']);self.assertEqual(len(calls),1)
     def test_checkout_requires_exact_allowed_commit(self):
         with self.assertRaises(ValueError):checkout('evil/repo','main','/tmp/unused',[])

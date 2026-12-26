@@ -72,3 +72,19 @@ Worker receipts can become evaluation records only after trusted outcome labelin
 ## Optional coding and delivery adapter
 
 `ont.integrations.coding` adds an immutable-checkout → structured model patch → allowed-path local commit → isolated verification path, with a separate explicit draft-PR publication function. See [INTEGRATIONS.md](INTEGRATIONS.md). This library does not automatically replace the Docker reference harness; configure a trusted adapter before queueing real coding work.
+
+## Immutable harness admission
+
+`ONT_RUNNER_IMAGE` must contain an image name followed by
+`@sha256:` and a 64-character lowercase hexadecimal digest. Mutable tag-only
+references are rejected at startup. Before every claim the worker validates the
+reference and inspects that exact image on the configured Docker daemon, with a
+15-second inspection timeout. An invalid or unavailable image therefore does not
+acquire a stage lease. Container execution uses the same validated reference;
+there is no fallback to a tag or implicit image pull.
+
+Provision the reviewed image before starting the worker. Digest pinning prevents
+mutable-reference drift; it does not verify publisher identity, image signatures,
+SBOMs or absence of vulnerabilities. Those remain operator supply-chain controls.
+The image-admission regression tests use fake Docker/API processes and do not
+qualify a customer harness or a live model execution path.

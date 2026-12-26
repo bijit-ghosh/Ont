@@ -18,7 +18,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             publish_draft(self.result(),'o/r',['o/r'],'ont/task','main','body.md')
         self.assertFalse(any('push' in call.args[0][:2] for call in run.call_args_list))
     def test_publish_uses_authorized_explicit_remote(self):
-        with patch('ont.integrations.coding.command',side_effect=['','a'*40,'https://github.com/o/r.git','']) as run,patch('ont.integrations.coding.GitHubDelivery.draft_pr',return_value={'url':'example','created':True}):
+        with patch('ont.integrations.coding.command',side_effect=['','a'*40,'https://github.com/o/r.git','']) as run,patch('ont.integrations.coding.GitHubDelivery.reconcile',return_value=None),patch('ont.integrations.coding.GitHubDelivery.draft_pr',return_value={'url':'example','created':True}):
             self.assertTrue(publish_draft(self.result(),'o/r',['o/r'],'ont/task','main','body.md')['created'])
         self.assertEqual(run.call_args_list[-1].args[0],['git','push','https://github.com/o/r.git','a'*40+':refs/heads/ont/task'])
     def test_verifier_rejects_malformed_digest_before_docker(self):
