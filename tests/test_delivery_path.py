@@ -1,4 +1,6 @@
 import json
+import multiprocessing
+import os
 import tempfile
 from pathlib import Path
 import subprocess
@@ -8,6 +10,47 @@ from concurrent.futures import ThreadPoolExecutor
 from ont.integrations.coding import build_change, publish_draft
 from ont.integrations.model import BudgetLedger
 from ont.integrations.delivery import GitHubDelivery, command
+
+def _delivery_worker(work, result, visible):
+    """Keep only the local Git remote, journal and fake provider state across exits."""
+    remote = work / 'remote.git'
+    record = work / 'draft.json'
+    repository = 'owner/repo'
+
+    def note(event):
+        with (work / 'events').open('a') as log:
+            log.write(event + '\n')
+
+    def local_git(argv, cwd=None):
+        if argv[:2] == ['git', 'push']:
+            note('push')
+            return command(['git', 'push', str(remote), *argv[3:]], cwd)
+        return command(argv, cwd)
+
+    def github(argv):
+        if argv[2] == 'list':
+            return json.dumps([json.loads(record.read_text())] if visible else [])
+        if argv[2] != 'create' or '--draft' not in argv:
+            raise AssertionError(argv)
+        note('create')
+        head = command(['git', 'rev-parse', 'refs/heads/ont/task'], remote)
+        record.write_text(json.dumps({'url': 'https://github.com/owner/repo/pull/1',
+                                      'state': 'OPEN', 'headRefOid': head}))
+        os._exit(42)  # Provider accepted the draft. No response or cleanup runs.
+
+    adapter = GitHubDelivery(repository, [repository], github)
+    with patch('ont.integrations.coding.command', side_effect=local_git), \
+         patch('ont.integrations.coding.GitHubDelivery', return_value=adapter):
+        try:
+            response = publish_draft(result, repository, [repository], 'ont/task',
+                                     'main', 'body.md', journal=work / 'claim')
+        except RuntimeError as exc:
+            if 'unresolved' not in str(exc):
+                raise
+            note('unresolved')
+        else:
+            (work / 'result').write_text(json.dumps(response))
+
 
 class DeliveryPathTests(unittest.TestCase):
     def fixture(self,root):
@@ -89,6 +132,34 @@ class DeliveryPathTests(unittest.TestCase):
             self.assertFalse(recovered['created'])
             self.assertEqual(recovered['url'], prior['url'])
             self.assertEqual(writes, ['push', 'create'])
+
+    def test_worker_restart_after_draft_acceptance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            checkout = work / 'checkout'
+            checkout.mkdir()
+            sha = self.fixture(checkout)
+            command(['git', 'remote', 'add', 'origin', 'https://github.com/owner/repo.git'], checkout)
+            command(['git', 'init', '--bare', str(work / 'remote.git')])
+            result = {'checkout': str(checkout), 'commit': sha, 'summary': 'fixture',
+                      'verification': {'commit': sha, 'passed': True}}
+            ctx = multiprocessing.get_context('spawn')
+            for visible, expected in [(False, 42), (False, 0), (True, 0)]:
+                worker = ctx.Process(target=_delivery_worker, args=(work, result, visible))
+                worker.start()
+                worker.join(20)
+                if worker.is_alive():
+                    worker.kill()
+                    worker.join()
+                    self.fail('Delivery worker timed out')
+                self.assertEqual(worker.exitcode, expected)
+                worker.close()
+            self.assertEqual((work / 'events').read_text().splitlines(),
+                             ['push', 'create', 'unresolved'])
+            draft = json.loads((work / 'draft.json').read_text())
+            self.assertEqual(draft['headRefOid'], sha)
+            self.assertEqual(json.loads((work / 'result').read_text()),
+                             {'url': draft['url'], 'state': 'open', 'created': False})
 
     def test_unauthorized_new_file_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
