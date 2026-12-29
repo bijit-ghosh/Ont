@@ -13,7 +13,7 @@ GitHub Actions were checked against their published latest releases and updated 
 1. Create a fresh environment with `python -m venv .venv` and upgrade pip inside it.
 2. Install `requirements.txt` using the configured trusted package index; retain TLS verification.
 3. Resolve and inspect changes, then write `pip freeze` to `requirements.lock.txt`. Never generate the lock from a shared environment containing unrelated tools.
-4. Run `python -m pip check` and `python scripts/validate.py --cycles 3` in the new environment.
+4. Before installing the lock, run `python -m unittest discover -s tests -p test_http_lock.py`. The current release policy requires matching stable HTTP client and transport pins. Revisit this check if upstream changes that constraint. After installing, run `python -m pip check` and `python scripts/validate.py --cycles 3` in the new environment.
 5. Rebuild the container, validate its runtime, review advisories and licenses, then use the matching commit's CI results before release.
 
 Run dependency advisory checks separately from compatibility tests. Rebuild images for OS security fixes and use your deployment scanner for the actual built image.
