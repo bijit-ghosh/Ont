@@ -6,7 +6,7 @@ The release resolves Python dependencies in a clean Python 3.12 virtual environm
 
 The frontend has no third-party runtime JavaScript dependencies. Node is used for syntax checks and development command convenience. CI uses Node 24 and Python 3.12; Python's minor version remains stable because changing runtime generations needs a separate compatibility matrix. The Docker image retains `python:3.12-slim` and installs the exact lockfile. Managed host/OS packages are outside the application's dependency scope.
 
-GitHub Actions were checked against their published latest releases and updated to checkout 7.0.1, setup-python 7.1.0, setup-node 7.1.0, and upload-artifact 7.0.2. Release tags are version-pinned, not immutable SHA-pinned. Dependabot proposes weekly updates for pip, Docker, and workflow actions; repository settings determine whether those automated proposals can run. No automatic merge is configured.
+GitHub Actions were checked against their published latest releases and updated to checkout 7.0.1, setup-python 7.1.0, setup-node 7.1.0, and upload-artifact 7.0.2. Release tags are version-pinned, not immutable SHA-pinned. Dependabot proposes weekly updates for pip, Docker, and workflow actions; repository settings determine whether those automated proposals can run. The weekly pip group requests one version-update PR for eligible HTTPX2 and HTTPCore2 changes. A grouped proposal may still contain just one eligible package. Keep the lock check and clean install as release gates. Security updates follow their existing policy. No automatic merge is configured.
 
 ## Update procedure
 
