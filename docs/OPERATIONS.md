@@ -51,6 +51,25 @@ To restore: stop the service and workers, retain the current database directory 
 
 Track these checks in the deployment release record.
 
+## Verifier container cleanup
+
+The immutable-snapshot verifier assigns each container a unique `ont-verify-`
+name and explicitly removes it after success, failed checks, timeout or Python
+interruption, before releasing the snapshot. Removal has its own 15-second
+deadline. Cleanup failure blocks successful verification evidence and requires
+operator reconciliation on the worker host. A timeout on the Docker client is
+not evidence that the container stopped. Process termination that cannot run
+Python cleanup (for example SIGKILL or host loss) still requires host-level
+orphan reconciliation; this helper is not a durable sandbox supervisor.
+
+Verifier stdout and stderr are discarded, not buffered in host memory or
+attached to exceptions/evidence. Evidence records the exact commit, command,
+image and success status; a failed check retains its process exit status.
+Operators needing diagnostics must arrange a separately authorized, bounded
+and redacted collection path. This controls the verifier process streams only;
+Git archive creation, Docker daemon logs and external harness logging need
+their own resource and retention controls.
+
 ## Improvement process operations
 
 Run the dataset watcher as a separate unprivileged process with read-only dataset access and a writable report directory. Give it no admin token, provider keys, or deployment permission. Use your process supervisor to restart on failure; SIGTERM stops cleanly. Monitor rejected datasets and report age. Do not interpret a quiet inbox as evidence of ongoing model improvement.
