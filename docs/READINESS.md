@@ -29,3 +29,10 @@ The check only lists PRs. A unique open or merged match must have the
 recorded number and commit. On missing, ambiguous or conflicting evidence,
 inspect the provider and journal before retrying. This check cannot establish
 creation idempotency, CI success, review approval or rollback readiness.
+
+If a worker lost the creation response before recording the PR number, run
+`python -m scripts.recover_delivery JOURNAL OWNER/REPO COMMIT_SHA` from the
+source root. Use the original private claim and independently verified SHA.
+This read-only lookup reports the matching URL without proving who created
+it. A missing result may reflect delayed visibility. Preserve the journal,
+check GitHub and repeat only the lookup. Never clear the claim to force a retry.
